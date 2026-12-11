@@ -195,6 +195,11 @@ let real_hooks (cfg : C.Config.t) : C.Check.hooks =
                 match C.Rocqchk.save_vo ~top ~dir:vo_dir with
                 | Result.Error e -> Result.Error e
                 | Result.Ok _ ->
+                  (* the verdict needs nothing more from the Rocq state
+                     (saving ended the library anyway): free it so that it
+                     and rocqchk's copy of the same libraries are not both
+                     resident *)
+                  C.Driver.release ();
                   C.Rocqchk.run ~rocqchk:exe ~top ~norec ~vo_dir
                     ~loadpath_args:(loadpath_args @ flags) ~deadline));
     filter_status =

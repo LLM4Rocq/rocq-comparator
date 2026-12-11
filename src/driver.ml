@@ -68,6 +68,15 @@ let init ~(args : string list) : unit =
 let opts () = match !opts_ref with Some o -> o | None -> failwith "Driver.init not called"
 let root () = match !root_ref with Some r -> r | None -> failwith "Driver.init not called"
 
+(* Go back to the root state and return the compiled library's memory to the
+   OS. Used before handing the saved .vo to rocqchk, which loads the same
+   libraries again in its own process: without this, both copies are resident
+   at once. *)
+let release () =
+  Vernacstate.Interp.invalidate_cache ();
+  Vernacstate.unfreeze_full_state (root ());
+  Gc.compact ()
+
 let with_state (st : Vernacstate.t) (f : unit -> 'a) : 'a =
   let saved = Vernacstate.freeze_full_state () in
   Vernacstate.unfreeze_full_state st;
@@ -122,16 +131,22 @@ let compile_library ?(filter = fun _ -> Result.Ok ())
     ?(deadline = infinity) ~(top : Names.DirPath.t) ~(file : string) () : outcome =
   clear_messages ();
   let src = read_file file in
-  (* [Vernacstate.unfreeze_full_state] restores the Interp half through
-     [do_if_not_cached], which skips the restore when the state it is asked
-     for is *physically* the one the cache last saw. The isolation between the
-     challenge and the solution rests entirely on this restore actually
-     happening, so we drop the cache first and pay one extra summary unfreeze
-     rather than trust a pointer comparison. (Flagged "do not use" in
-     vernacstate.mli, but it is the documented way to force a reset and is
-     used for the same purpose by coq-lsp and rocq-tools.) *)
-  Vernacstate.Interp.invalidate_cache ();
-  Vernacstate.unfreeze_full_state (root ());
+  (* [release] restores the root state. [Vernacstate.unfreeze_full_state]
+     restores the Interp half through [do_if_not_cached], which skips the
+     restore when the state it is asked for is *physically* the one the cache
+     last saw. The isolation between the challenge and the solution rests
+     entirely on this restore actually happening, so [release] drops the cache
+     first and pays one extra summary unfreeze rather than trust a pointer
+     comparison. (Flagged "do not use" in vernacstate.mli, but it is the
+     documented way to force a reset and is used for the same purpose by
+     coq-lsp and rocq-tools.)
+
+     It also compacts: the previous library's state (the challenge's, before
+     the solution) is garbage once the root state is back, but the GC does not
+     collect it before this library's own Requires load the same .vo files
+     again, so without the compaction the heap peaks at twice what coqc needs.
+     Only the root state is live here, so it is cheap. *)
+  release ();
   Coqinit.start_library ~intern:Vernacinterp.fs_intern ~top (Coqargs.injection_commands (opts ()));
   let pa =
     Procq.Parsable.make
