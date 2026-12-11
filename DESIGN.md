@@ -31,8 +31,9 @@ If `rocq-comparator check config.json` exits 0, then for every name in
 
 1. **proves the same statement** as the challenge's: its type is identical to
    the challenge's type (structurally, modulo a bijective renaming of
-   library-local universe levels, with universe constraints on those levels
-   no stronger than the challenge's), and every constant / inductive that the
+   library-local universe levels; the proof may add universe constraints on
+   those levels as Rocq allows, unless `universe_entailment` is set, see
+   section 5), and every constant / inductive that the
    statement transitively depends on is identical in both environments
    (kind, type, body, universes, typing flags);
 2. **uses no more axioms than `permitted_axioms`**: the transitive closure of
@@ -258,15 +259,30 @@ Traversal order is deterministic and identical on both sides, so the
 bijection is well defined. Terms are compared with the *same* `ren`
 accumulated across the whole SPEC (targets first, then closure).
 
-Constraint entailment: let `L` be the set of local levels in `ren`'s domain.
-For every pair `(a, b)` in `(L ∪ {Set})²` with `a ≠ b`, if
-`UGraph.check_leq env_s (Universe.make a') (Universe.make b')` holds in the
-**solution** graph (with `a', b'` the solution-side names), then
-`UGraph.check_leq spec.graph (Universe.make a) (Universe.make b)` must hold
-in the **challenge** graph; likewise for strict `<` (`check_leq` of
-`Universe.super`). Any solution-only constraint means the solution proved a
-weaker (more constrained) statement → `statement_mismatch` with the offending
-pair in `detail`. `spec.graph = Global.universes ()` captured at SPEC time.
+Constraint entailment (optional: `universe_entailment`, default `false`).
+The renaming says nothing about constraints: the solution's proof may bound a
+monomorphic level of the statement by a library's level, or merge two of the
+statement's levels, and so prove a more constrained statement. Rocq and
+rocqchk accept this; it is how a monomorphic `Type` is elaborated. With the
+option set, `UGraph.constraints_for ~kept` projects the solution graph onto
+`kept` = the statement's local levels (solution-side names, from `ren`),
+`Set`, and every non-local level; each returned constraint that touches a
+statement level, mapped back through `ren`, must hold in the challenge graph
+(`UGraph.check_constraint spec.graph`), else `statement_mismatch` with the
+constraint in `detail`. `spec.graph = Global.universes ()` captured at SPEC
+time.
+
+It is off by default for two reasons. Honest proofs trip it: a Stdlib lemma
+proved in a `Section` with `Variable A : Type` is monomorphic in that
+section's level, so applying it to the statement's type adds a bound
+(fixture universe_stdlib_section). And its cost grows quickly with the graph:
+`constraints_for` emits the edges of a class of equal levels once per level
+in the class, about 15 million constraints (10 s, 1 GB more than the compile)
+with mathcomp's algebra. A constraint only changes what a statement means when
+the statement is about universes (`forall (A : Type), exists (B : Type), A = B`
+is trivial once the two levels are merged); such a challenge is better stated
+universe polymorphic, since `univs` is compared exactly whatever the option
+says.
 
 ## 6. Vernacular filter (src/filter.ml)
 
@@ -403,7 +419,8 @@ Config (JSON; all paths relative to the config file's directory):
   "indices_matter": false,
   "permitted_plugins": [],
   "permitted_libraries": [],
-  "permit_challenge_axioms": true
+  "permit_challenge_axioms": true,
+  "universe_entailment": false
 }
 ```
 
@@ -427,6 +444,10 @@ set and pinned to its challenge-side statement, so a solution may either
 rely on it as given or supply its own proof; set to `false` to require such
 helpers to be listed in `permitted_axioms` explicitly like any other axiom.
 
+`universe_entailment` (default `false`): also reject a solution whose proof
+adds universe constraints on the statement's own monomorphic levels (section
+5).
+
 `loadpath` names directories of already compiled, trusted `.vo` files.
 `coqproject` is not a load-path source any more: it overrides project
 discovery (section 16), naming the `_CoqProject` or `dune-project` of both
@@ -445,6 +466,7 @@ CLI (cmdliner):
 rocq-comparator check CONFIG.json [--json|--pretty]
 rocq-comparator check --challenge C.v --solution S.v --theorem foo [--theorem bar]
                       [--axiom NAME]... [-Q dir Logical]... [--timeout N] [--sandbox MODE] [--no-rocqchk]
+                      [--universe-entailment]
 rocq-comparator batch CONFIG.json SOLUTION.v... [-j N]     # one JSON line per solution (challenge compiled once, one forked child per solution)
 rocq-comparator sandbox-info                                # which sandbox would be used, and why
 ```
@@ -497,6 +519,8 @@ capability or one attack):
 | def_hole_type_mismatch | statement_mismatch |
 | universe_shift (extra `Definition helper (A : Type) := A.` before a `Type`-quantified target) | ok |
 | universe_polymorphic_match | ok |
+| universe_collapse (proof bounds the statement's `Type` by `all.u0`; `universe_entailment` on) | statement_mismatch |
+| universe_stdlib_section (`apply Permutation_rev`, default config) | ok |
 | forbidden_command (`Declare ML Module`, `Redirect`, `Load`) | forbidden_command |
 | compile_error | compile_error |
 | timeout (tiny `timeout_s`, slow `vm_compute`/`cbv`) | timeout |
@@ -801,7 +825,7 @@ LGPL and listed in `NOTICE`; refresh it when the switch's Rocq changes.
 | Assumption 5: the kernel is correct, reducible to "one of the kernels" with external kernels | The linked Rocq kernel, plus the rocqchk replay | Weaker: rocqchk is a separate implementation inside the Rocq project, not an independent kernel; see section 14 |
 | Assumption 6: not root | Same | Equal |
 | Never load oleans; export the solution and compare the export | Never load a solver-produced `.vo`; compile the solver's side in-process; trusted `.vo` files (installed and the trusted mirrors this run wrote) are unmarshalled | Equal or stronger on the untrusted side (no solver artefact is unmarshalled at all); weaker on the trusted side (Marshal is a larger surface than mmapped oleans, as section 2 notes) |
-| Guarantee 1: same statement | Kernel-term comparison of the statement and its full closure, modulo universe renaming with constraint entailment | Stronger: the closure includes bodies, universes, typing flags and inductive layout |
+| Guarantee 1: same statement | Kernel-term comparison of the statement and its full closure, modulo universe renaming, constraint entailment optional | Stronger: the closure includes bodies, universes, typing flags and inductive layout |
 | Guarantee 2: no more axioms than permitted | Assumptions by constructor, fully qualified; the imported policy over the libraries the challenge loaded; trusted helpers' axioms pinned; untrusted helpers' axioms never permitted | Equal to stronger: the same mechanism, plus the pinning of challenge-side assumptions |
 | Guarantee 3: accepted by the kernel | Safe_typing in-process, joined environment, default typing flags re-asserted on every solver-side constant, rocqchk replay of every solver-side library | Equal on the builtin replay; weaker on independent replay |
 | Definition holes need human review | Same | Equal |

@@ -45,6 +45,14 @@ type t = {
       (** [Imported] (default): axioms from the challenge's imported libraries
           are also allowed, so proofs over classical libraries need no per-axiom
           list. [Listed]: only [permitted_axioms] (+ challenge-declared). *)
+  universe_entailment : bool;
+      (** default false: also reject a solution whose proof adds universe
+          constraints on the statement's own (monomorphic) levels that the
+          challenge does not entail (Compare.check_universe_entailment).  Off
+          by default: Rocq itself accepts such proofs, honest ones trigger it
+          (a Stdlib lemma proved in a section bounds the statement's [Type]
+          by that section's level), and it costs time and memory that grow
+          with the size of the universe graph. *)
   config_dir : string;
 }
 
@@ -55,7 +63,7 @@ let default =
     permitted_axioms = []; loadpath = []; coqproject = None; top = None; timeout_s = default_timeout_s;
     sandbox = Auto; rocqchk = true; vm = true; impredicative_set = false; indices_matter = false;
     noinit = false; permitted_plugins = []; permitted_libraries = []; permit_challenge_axioms = true; axiom_policy = Imported;
-    config_dir = Sys.getcwd () }
+    universe_entailment = false; config_dir = Sys.getcwd () }
 
 let absolute ~dir p = if Filename.is_relative p then Filename.concat dir p else p
 
@@ -212,6 +220,7 @@ let of_json ~config_dir (j : Yojson.Safe.t) : (t, string) result =
         permitted_libraries = strings "permitted_libraries" j;
         permit_challenge_axioms = bool_ ~default:true "permit_challenge_axioms" j;
         axiom_policy;
+        universe_entailment = bool_ ~default:false "universe_entailment" j;
         config_dir }
 
 let of_json_file (path : string) : (t, string) result =
@@ -242,4 +251,5 @@ let to_json (c : t) : Yojson.Safe.t =
       ("permitted_plugins", `List (List.map (fun s -> `String s) c.permitted_plugins));
       ("permitted_libraries", `List (List.map (fun s -> `String s) c.permitted_libraries));
       ("permit_challenge_axioms", `Bool c.permit_challenge_axioms);
-      ("axiom_policy", `String (match c.axiom_policy with Listed -> "listed" | Imported -> "imported")) ]
+      ("axiom_policy", `String (match c.axiom_policy with Listed -> "listed" | Imported -> "imported"));
+      ("universe_entailment", `Bool c.universe_entailment) ]

@@ -31,7 +31,8 @@ let t_json_roundtrip () =
         "permitted_axioms": ["A.b.c", "D.*"],
         "loadpath": [ {"Q": ["theories", "Comp"]}, {"R": ["r", "R"]}, {"I": ["ml"]} ],
         "timeout_s": 42, "sandbox": "none", "rocqchk": false, "vm": false,
-        "impredicative_set": true, "permitted_plugins": ["elpi"] }|}
+        "impredicative_set": true, "permitted_plugins": ["elpi"],
+        "universe_entailment": true }|}
   in
   let path = Filename.concat dir "config.json" in
   write path json;
@@ -43,6 +44,7 @@ let t_json_roundtrip () =
     Alcotest.(check bool) "rocqchk off" false c.RC.Config.rocqchk;
     Alcotest.(check bool) "vm off" false c.RC.Config.vm;
     Alcotest.(check bool) "impredicative set" true c.RC.Config.impredicative_set;
+    Alcotest.(check bool) "universe entailment on" true c.RC.Config.universe_entailment;
     Alcotest.(check (list string)) "permitted_plugins (elpi) reaches the filter policy" [ "elpi" ]
       c.RC.Config.permitted_plugins;
     Alcotest.(check bool) "sandbox none" true (c.RC.Config.sandbox = RC.Config.No_sandbox);
@@ -64,7 +66,11 @@ let t_json_roundtrip () =
          c'.RC.Config.permitted_axioms;
        Alcotest.(check (float 0.001)) "timeout survives" c.RC.Config.timeout_s
          c'.RC.Config.timeout_s;
-       Alcotest.(check bool) "rocqchk survives" c.RC.Config.rocqchk c'.RC.Config.rocqchk)
+       Alcotest.(check bool) "rocqchk survives" c.RC.Config.rocqchk c'.RC.Config.rocqchk;
+       (* the inner process gets its config through this round trip: an
+          option lost here would be silently off where the check runs *)
+       Alcotest.(check bool) "universe_entailment survives" c.RC.Config.universe_entailment
+         c'.RC.Config.universe_entailment)
 
 let t_no_targets () =
   let dir = tmpdir () in

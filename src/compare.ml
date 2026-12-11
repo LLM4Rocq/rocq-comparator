@@ -222,16 +222,28 @@ let canonical_alias_mind (m : MutInd.t) : string option =
 let alias_detail name canonical =
   name ^ " is an alias of " ^ canonical ^ " in the solution"
 
-(* --- universe entailment --------------------------------------------------
+(* --- universe entailment (optional, off by default) ------------------------
 
    Comparing the statements up to the level bijection [ren] is not enough: the
    solution can keep the statement's levels and instead add *constraints* on
    them, proving a strictly weaker theorem. The textbook case is a monomorphic
-   [Theorem foo : forall (A : Type@{u}), ...] whose proof quietly unifies [u]
-   with [Set] -- afterwards [foo] only holds for Set-sized types, and nothing
-   in the term comparison notices. The extra constraint need not relate two
-   library-local levels: it can pin a statement level against Set or against a
-   Required library's level.
+   [Theorem foo : forall (A : Type@{u}), ...] whose proof bounds [u] by the
+   level of a Required library (Rocq 9.2 declares every fresh level strictly
+   above [Set], so [u] itself cannot be unified with [Set]) -- afterwards [foo]
+   only holds for types below that bound, and nothing in the term comparison
+   notices. The extra constraint can also merge two of the statement's own
+   levels, which makes a statement such as
+   [forall (A : Type), exists (B : Type), A = B] trivial.
+
+   Rocq accepts all of these (it is how a monomorphic [Type] is elaborated),
+   and so does rocqchk. This check is therefore stricter than Rocq, and it only
+   runs when the config sets [universe_entailment]: honest proofs trip it too
+   (a Stdlib lemma proved in a [Section] with [Variable A : Type] bounds the
+   statement's level by that section's level), and its cost grows quickly with
+   the universe graph (seconds and gigabytes with mathcomp). A challenge whose
+   statement's meaning depends on its universe levels can instead be stated
+   universe polymorphic: its constraints are then part of the declaration and
+   are compared exactly by [eq_univs], whatever this option says.
 
    We ask the kernel, via [UGraph.constraints_for ~kept], for the solution's
    constraints among the levels we care about, and require each to hold in the
@@ -318,7 +330,7 @@ let type_diff_detail env (challenge : Constr.t) (solution : Constr.t) =
     base ^ Printf.sprintf "\n  (identical when printed: the difference is in universes or kernel names)\n  challenge: %s\n  solution:  %s" (dbg challenge) (dbg solution)
   else base
 
-let check_targets (spec : Spec.t) (env_s : Environ.env) :
+let check_targets ?(universe_entailment = false) (spec : Spec.t) (env_s : Environ.env) :
   Verdict.target_report list * (Verdict.reason * string) option =
   let top = spec.Spec.top in
   let target_kns = List.map (fun (t : Spec.target) -> t.Spec.kn) spec.Spec.targets in
@@ -481,18 +493,19 @@ let check_targets (spec : Spec.t) (env_s : Environ.env) :
                (Constant.to_string c
                 ^ ": the solution turns the challenge's assumption into a primitive or symbol"))))
     spec.Spec.challenge_axioms;
-  (* the solution may not have proved the statement under extra universe
-     constraints (see check_universe_entailment above) *)
-  check_universe_entailment ~top ~ren:!ren ~challenge:spec.Spec.graph
-    ~solution:(Global.universes ())
-    (fun a op b ->
-       set Verdict.Statement_mismatch
-         ("the solution needs the extra universe constraint " ^ Univ.Level.to_string a ^ " " ^ op
-          ^ " " ^ Univ.Level.to_string b));
+  (* on request, the solution may not have proved the statement under extra
+     universe constraints (see check_universe_entailment above) *)
+  if universe_entailment then
+    check_universe_entailment ~top ~ren:!ren ~challenge:spec.Spec.graph
+      ~solution:(Global.universes ())
+      (fun a op b ->
+         set Verdict.Statement_mismatch
+           ("the solution needs the extra universe constraint " ^ Univ.Level.to_string a ^ " "
+            ^ op ^ " " ^ Univ.Level.to_string b));
   (reports, !error)
 
-let check (spec : Spec.t) (env_s : Environ.env) :
+let check ?universe_entailment (spec : Spec.t) (env_s : Environ.env) :
   (Verdict.target_report list, Verdict.reason * string) result =
-  match check_targets spec env_s with
+  match check_targets ?universe_entailment spec env_s with
   | reports, None -> Result.Ok reports
   | _, Some e -> Result.Error e

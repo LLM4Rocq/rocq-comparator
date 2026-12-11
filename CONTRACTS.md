@@ -161,8 +161,9 @@ Runs in the challenge state (after `compile_library` returned `Done`).
 ## Compare (CORE-A)
 
 ```ocaml
-val check : Spec.t -> Environ.env -> (Verdict.target_report list, Verdict.reason * string) result
-(* statement match (modulo universe renaming + constraint entailment), kinds, closure *)
+val check : ?universe_entailment:bool -> Spec.t -> Environ.env -> (Verdict.target_report list, Verdict.reason * string) result
+(* statement match (modulo universe renaming; constraint entailment only when
+   universe_entailment, default false), kinds, closure *)
 val eq_constr_mod_univ : top:Names.DirPath.t -> ren:(Univ.Level.t * Univ.Level.t) list ref -> Constr.t -> Constr.t -> bool
 ```
 

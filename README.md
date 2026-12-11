@@ -10,7 +10,7 @@ permitted list, with the proof accepted by the Rocq kernel.
 **Guarantee.** If `check` exits `0`, then for every name in `theorem_names`
 the solution's theorem: (1) has the same statement as the challenge (the same
 type, and the same definitions behind it, up to renaming of internal universe
-levels); (2) uses no axiom you did not permit, no section variable, no rewrite
+levels, with universe constraints as Rocq allows them: see Limitations); (2) uses no axiom you did not permit, no section variable, no rewrite
 rule, and no disabled kernel check; (3) is accepted by the Rocq kernel.
 Guarantee (3) means the proof term type-checks, no part of it was left
 deferred or unchecked, and by default the whole library is re-checked by
@@ -60,7 +60,7 @@ rocq-comparator version
 Every flag has a config-file equivalent; flags win when both are given. `check`
 / `batch` / `validate` also accept `--challenge`, `--solution`, `--theorem`,
 `--definition`, `--axiom`, `-Q/-R/-I`, `--coqproject`, `--top`, `--timeout`,
-`--sandbox`, `--no-rocqchk` (and `batch` takes `-j`). Verdict (manifest and
+`--sandbox`, `--no-rocqchk`, `--universe-entailment` (and `batch` takes `-j`). Verdict (manifest and
 `timing_s` abbreviated):
 
 ```json
@@ -103,6 +103,7 @@ and the attempt should be retried rather than scored as a failed proof.
 | `permitted_plugins` | `[]` | re-allow a denied plugin: `extraction`, or `elpi` to let the solution define or run its own elpi programs (denied by default, since elpi builtins can spawn processes and write files) |
 | `permitted_libraries` | `[]` | if non-empty, dirpath prefixes the solution may `Require` (its own project's bindings are always allowed) |
 | `permit_challenge_axioms` | `true` | axioms/`Admitted` helpers in the challenge are auto-permitted, pinned to their challenge-side type (solution may assume or prove them); `false` requires listing them |
+| `universe_entailment` | `false` | also reject a solution whose proof adds universe constraints on the statement's own monomorphic levels; stricter than Rocq and slow on large libraries, see Limitations |
 
 ## Projects
 
@@ -212,6 +213,18 @@ final backstop. There is no memory limit on macOS (`sandbox-exec` has none).
 - **Statement equality is syntactic** (modulo universe renaming only): terms
   equal after unfolding a notation still count as a mismatch. Write the target
   type the way solutions must match it.
+- **Universe constraints on a monomorphic `Type`** follow Rocq's rules: the
+  proof may bound a `Type` of the statement by a library's universe, or merge
+  two of them, as `rocq compile` allows. This changes the meaning only of
+  statements about universes themselves: `forall (A : Type), exists (B :
+  Type), A = B` becomes trivial once its two `Type`s are merged. State such a
+  challenge universe polymorphic (`Polymorphic Theorem`): its constraints are
+  then part of the statement and must match exactly. `universe_entailment:
+  true` instead rejects every constraint the proof adds on the statement's own
+  levels, but it also rejects honest proofs (applying a Stdlib lemma proved in
+  a `Section`, such as `Permutation_rev`, bounds the statement's `Type` by that
+  section's universe), and it is slow on large libraries (about 10 s and 1 GB
+  more with mathcomp's algebra).
 - **Definition holes can be gamed** semantically, because only the type is
   compared. Use theorem targets where meaning matters, and second-review hole
   results.

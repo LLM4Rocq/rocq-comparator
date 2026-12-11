@@ -44,6 +44,7 @@ type flags = {
   f_timeout : float option;
   f_sandbox : string option;
   f_no_rocqchk : bool;
+  f_universe_entailment : bool;
 }
 
 let absolute p = if Filename.is_relative p then Filename.concat (Sys.getcwd ()) p else p
@@ -98,6 +99,9 @@ let build_config ?(require_solution = true) (f : flags) : (C.Config.t, string) r
       Result.Ok { c with C.Config.sandbox = m }
   in
   let c = if f.f_no_rocqchk then { c with C.Config.rocqchk = false } else c in
+  let c =
+    if f.f_universe_entailment then { c with C.Config.universe_entailment = true } else c
+  in
   if c.C.Config.theorem_names = [] && c.C.Config.definition_names = [] then
     Result.Error "no target: pass --theorem NAME (or theorem_names in the config file)"
   else if not (Sys.file_exists (C.Config.challenge_path c)) then
@@ -683,6 +687,14 @@ let sandbox_arg =
         ~doc:"One of $(b,auto), $(b,none), $(b,sandbox-exec), $(b,landrun), $(b,bwrap).")
 
 let no_rocqchk_arg = Arg.(value & flag & info [ "no-rocqchk" ] ~doc:"Skip the rocqchk replay.")
+let universe_entailment_arg =
+  Arg.(
+    value & flag
+    & info [ "universe-entailment" ]
+        ~doc:
+          "Also reject a solution whose proof adds universe constraints on the statement's own \
+           monomorphic levels that the challenge does not entail. Stricter than Rocq, slow on \
+           large libraries, and honest proofs can trip it: see the README.")
 let pretty_arg = Arg.(value & flag & info [ "pretty" ] ~doc:"Pretty-print the JSON verdict.")
 let json_arg = Arg.(value & flag & info [ "json" ] ~doc:"Print the verdict as one JSON line (the default).")
 let inner_arg = Arg.(value & flag & info [ "inner" ] ~doc:"Internal: run the checking pipeline in this process.")
@@ -692,13 +704,15 @@ let keep_scratch_arg = Arg.(value & flag & info [ "keep-scratch" ] ~doc:"Do not 
 
 let flags_term =
   let mk f_config f_challenge f_solution f_theorems f_definitions f_axioms f_coqproject f_top
-      f_timeout f_sandbox f_no_rocqchk =
+      f_timeout f_sandbox f_no_rocqchk f_universe_entailment =
     { f_config; f_challenge; f_solution; f_theorems; f_definitions; f_axioms;
-      f_loadpath = !loadpath_ref; f_coqproject; f_top; f_timeout; f_sandbox; f_no_rocqchk }
+      f_loadpath = !loadpath_ref; f_coqproject; f_top; f_timeout; f_sandbox; f_no_rocqchk;
+      f_universe_entailment }
   in
   Term.(
     const mk $ config_arg $ challenge_arg $ solution_arg $ theorem_arg $ definition_arg
-    $ axiom_arg $ coqproject_arg $ top_arg $ timeout_arg $ sandbox_arg $ no_rocqchk_arg)
+    $ axiom_arg $ coqproject_arg $ top_arg $ timeout_arg $ sandbox_arg $ no_rocqchk_arg
+    $ universe_entailment_arg)
 
 let check_cmd =
   let doc = "Judge one solution against one challenge." in

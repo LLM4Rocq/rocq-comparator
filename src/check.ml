@@ -448,7 +448,8 @@ let run_inner (h : hooks) (cfg : Config.t) ~(scratch : string) : Verdict.t =
             (if joined then Verdict.Ok
              else Verdict.Fail "a delayed opaque proof was not joined");
           (* 5. compare *)
-          let reports, cmp_error = time "compare" (fun () -> Compare.check_targets spec env_s) in
+          let reports, cmp_error = time "compare" (fun () ->
+              Compare.check_targets ~universe_entailment:cfg.Config.universe_entailment spec env_s) in
           (match cmp_error with
            | None ->
              Hashtbl.replace checks "statements" Verdict.Ok;
