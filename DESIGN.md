@@ -209,7 +209,10 @@ their `Constant.t`/`MutInd.t` must resolve in the solution env to a constant
 with `Constr.equal` type (they come from the same trusted `.vo`, so this is
 belt-and-braces — Lean compares them fully; we compare type + body for
 constants and the packet shapes for inductives, which is cheap since these
-are already-loaded values).
+are already-loaded values). A library object the solution does not load at
+all is a mismatch, not an error: `statement_mismatch` when the target's own
+statement names it (the detail lists the absent globals), `dependency_mismatch`
+when only the closure reaches it.
 
 Also add to the closure every permitted axiom that exists in the challenge
 env (Lean adds `legalAxioms` to the compare targets), and check in the
@@ -534,6 +537,8 @@ capability or one attack):
 | project_shadow_binding (solution binding `Proj.Extra` under the challenge's `Proj`) | library_violation |
 | project_name_collision (solution ships its own `Proj.Defs`) | library_violation |
 | project_stale_vo (stale `Helper.vo` next to the untrusted `Helper.v`) | forbidden_axiom (the `.v` wins) |
+| missing_library_statement (challenge states `t` with `Reals`; solution never loads `Reals`) | statement_mismatch, detail names the absent globals (was `internal_error`) |
+| missing_library_closure (same target `D`, but the closure reaches `Reals` inductives the solution never loads) | dependency_mismatch (was `internal_error`) |
 
 Plus a handful of unit tests (alcotest) for `compare.ml`'s universe renaming
 and `filter.ml`'s classification. No exhaustive unit-test drowning.
@@ -581,6 +586,10 @@ built and run against Rocq 9.2 / OCaml 5.5.1; whole runs take ~0.2 s with
   TypeInType of GlobRef.t | UIP of MutInd.t`. A `#[bypass_check(guard)]`
   fixpoint used by the proof shows up as `Guarded`; an `Admitted` target
   shows up as `Axiom (Constant Challenge.foo)` with the target itself `Undef`.
+- `Environ.lookup_mind` (and `lookup_mind_key`) raise an **anomaly**, not
+  `Not_found`, for a name absent from the environment; test
+  `Environ.mem_mind` first. Constants have `lookup_constant_opt` /
+  `mem_constant`.
 - `Names.Constant.to_string` gives the fully qualified name
   (`Challenge.magic`, `Stdlib.Logic.Classical_Prop.classic`).
 - `Library.save_library_to Library.ProofsTodoNone ~output_native_objects:false

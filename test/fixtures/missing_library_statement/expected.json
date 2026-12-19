@@ -1,0 +1,3 @@
+{ "exit_code": 1, "reason": "statement_mismatch", "detail_contains": "Stdlib.Reals.RIneq.posreal",
+  "checks": { "statements": "fail" },
+  "note": "The challenge's statement and closure name globals (posreal, Rlt, BinNums.positive, ...) from a library the solution never Requires. Environ.lookup_mind raises an anomaly, not Not_found, for an absent inductive, so the closure check used to crash with internal_error (exit 2, 'nothing judged, retry') instead of rejecting. Expected: a real verdict, naming the missing globals." }
