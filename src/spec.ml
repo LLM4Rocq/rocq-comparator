@@ -120,9 +120,14 @@ let closure_of ~(top : DirPath.t) (roots : Constr.t list) =
       drain ()
     | [], m :: tl ->
       pending_i := tl;
-      (match Environ.lookup_mind m (Global.env ()) with
-       | exception Not_found -> ()
-       | mb ->
+      (* [lookup_mind] raises an anomaly, not [Not_found], for an absent name:
+         test membership first *)
+      (match
+         if Environ.mem_mind m (Global.env ()) then Some (Environ.lookup_mind m (Global.env ()))
+         else None
+       with
+       | None -> ()
+       | Some mb ->
          let e = { m; mb } in
          if is_local ~top (MutInd.modpath m) then local_i := e :: !local_i
          else ext_i := e :: !ext_i;

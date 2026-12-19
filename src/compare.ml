@@ -317,6 +317,50 @@ let check_universe_entailment ~(top : DirPath.t)
 
 let unchecked name = { Verdict.name; status = "unchecked"; assumptions = []; target_detail = None }
 
+(* --- globals the solution never loaded ---------------------------------------
+
+   The challenge's terms may name constants and inductives from a library the
+   solution never [Require]s (a solution restated with another library, say).
+   Such a name cannot be found in the solution environment at all, and
+   [Environ.lookup_mind] does not raise [Not_found] for it: it raises an
+   *anomaly*, which used to escape as [internal_error] (exit 2, "nothing was
+   judged") instead of a rejection. Every lookup of a challenge name in the
+   solution environment must therefore test membership first; this helper also
+   names those globals, so the verdict can say why the statements differ. *)
+
+let mind_present env (m : MutInd.t) = Environ.mem_mind m env
+
+(* The globals of [c] absent from [env], in order of first occurrence, each
+   once, at most [limit] of them. *)
+let missing_globals ?(limit = 5) env (c : Constr.t) : string list =
+  let seen = Hashtbl.create 17 and acc = ref [] in
+  let note key present =
+    if (not (Hashtbl.mem seen key)) && not present then begin
+      Hashtbl.add seen key (); acc := key :: !acc
+    end
+  in
+  let note_const k = note (Constant.to_string k) (Environ.mem_constant k env) in
+  let note_mind m = note (MutInd.to_string m) (mind_present env m) in
+  let rec scan t =
+    (match Constr.kind t with
+     | Constr.Const (k, _) -> note_const k
+     | Constr.Ind ((m, _), _) | Constr.Construct (((m, _), _), _) -> note_mind m
+     | Constr.Proj (p, _, _) ->
+       note_mind (Projection.mind p); note_const (Projection.constant p)
+     | Constr.Case (ci, _, _, _, _, _, _) -> note_mind (fst ci.Constr.ci_ind)
+     | _ -> ());
+    Constr.iter scan t
+  in
+  scan c;
+  List.filteri (fun i _ -> i < limit) (List.rev !acc)
+
+let missing_hint env c =
+  match missing_globals env c with
+  | [] -> None
+  | l ->
+    Some (Printf.sprintf "the challenge's statement uses %s, which the solution never loads"
+            (String.concat ", " l))
+
 (* Both statements for the verdict: their pretty forms and, when those coincide
    (a difference in universes or kernel names is invisible to the printer), the
    kernel-level forms as well. *)
@@ -370,10 +414,15 @@ let check_targets ?(universe_entailment = false) (spec : Spec.t) (env_s : Enviro
                { (unchecked t.Spec.name) with status = "kind_mismatch" }
              | Declarations.Def _ | Declarations.OpaqueDef _ ->
                if not (eq_constr_mod_univ ~top ~ren t.Spec.typ cb.Declarations.const_type) then begin
+                 let hint = missing_hint env_s t.Spec.typ in
+                 let suffix fmt = match hint with None -> "" | Some h -> Printf.sprintf fmt h in
                  set Verdict.Statement_mismatch
-                   (t.Spec.name ^ ": the solution's statement differs from the challenge's");
+                   (t.Spec.name ^ ": the solution's statement differs from the challenge's"
+                    ^ suffix " (%s)");
                  { (unchecked t.Spec.name) with status = "mismatch";
-                   target_detail = Some (type_diff_detail env_s t.Spec.typ cb.Declarations.const_type) }
+                   target_detail =
+                     Some (type_diff_detail env_s t.Spec.typ cb.Declarations.const_type
+                           ^ suffix "\n  (%s)") }
                end
                else if not (eq_univs t.Spec.univs cb.Declarations.const_universes) then begin
                  set Verdict.Statement_mismatch (t.Spec.name ^ ": universe declaration differs");
@@ -427,18 +476,21 @@ let check_targets ?(universe_entailment = false) (spec : Spec.t) (env_s : Enviro
   in
   let check_ind ~local (e : Spec.ind_entry) =
     ignore local;
-    match Environ.lookup_mind e.Spec.m env_s with
-    | exception Not_found ->
+    (* not [match lookup_mind ... with exception Not_found]: for an absent name
+       [lookup_mind] raises an anomaly, not [Not_found] (see [mind_present]) *)
+    if not (mind_present env_s e.Spec.m) then
       set Verdict.Dependency_mismatch
-        (MutInd.to_string e.Spec.m ^ ": missing from the solution environment")
-    | mb -> (
+        (MutInd.to_string e.Spec.m
+         ^ ": missing from the solution environment (the solution never loads it)")
+    else
+      let mb = Environ.lookup_mind e.Spec.m env_s in
       match canonical_alias_mind e.Spec.m with
       | Some canon ->
         set Verdict.Dependency_mismatch (alias_detail (MutInd.to_string e.Spec.m) canon)
       | None ->
         if not (eq_mind ~top ~ren e.Spec.mb mb) then
           set Verdict.Dependency_mismatch
-            (MutInd.to_string e.Spec.m ^ ": inductive declaration differs from the challenge's"))
+            (MutInd.to_string e.Spec.m ^ ": inductive declaration differs from the challenge's")
   in
   List.iter (check_const ~local:true) spec.Spec.local_consts;
   List.iter (check_ind ~local:true) spec.Spec.local_inds;

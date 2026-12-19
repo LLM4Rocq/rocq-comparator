@@ -1,0 +1,3 @@
+{ "exit_code": 1, "reason": "dependency_mismatch",
+  "checks": { "statements": "ok", "closure": "fail" },
+  "note": "The target statement (D) is identical; the difference is in the closure, which contains Reals inductives the solution never loads. Before the fix the closure check crashed with an anomaly (internal_error, exit 2) on the first absent inductive." }

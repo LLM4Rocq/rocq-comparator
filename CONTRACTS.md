@@ -171,6 +171,14 @@ Runs in the solution state. Target statuses: `"proved"` when kind ok and
 statement matches (assumptions filled in later by `Assumptions`),
 `"not_proved"` (Undef), `"missing"`, `"mismatch"`, `"kind_mismatch"`.
 
+A challenge global the solution environment does not contain at all (the
+solution never `Require`s its library) is a verdict, never an exception: a
+target whose statement uses one is a `Statement_mismatch` whose detail names
+the absent globals, and an absent closure member is a `Dependency_mismatch`.
+Every lookup of a challenge name in the solution environment therefore tests
+membership first (`Environ.mem_mind` / `lookup_constant_opt`):
+`Environ.lookup_mind` raises an anomaly, not `Not_found`, for an absent name.
+
 ## Assumptions (CORE-B)
 
 ```ocaml
